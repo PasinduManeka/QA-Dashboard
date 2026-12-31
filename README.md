@@ -21,13 +21,13 @@ The PAT is read only by the local backend and is never returned to the browser. 
 - Developer: `System.AssignedTo`.
 - The dashboard refreshes every 60 seconds and sorts each server list by `System.ChangedDate`, newest first.
 
-Keep the Azure DevOps PAT in the ignored `.env` file. For local testing, sign-in users and roles are stored in the ignored `data/users.json` file. This local JSON login is a development stand-in; replace it with Microsoft Entra ID and a persistent secure session store before shared hosting. Prefer managed identity for the Azure DevOps connection if the hosting environment supports it; otherwise use a service-owned, project-scoped read-only PAT with an owner and rotation schedule.
+Keep the Azure DevOps PAT and a randomly generated `SESSION_SECRET` in the ignored `.env` file. Generate the session secret with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64'))"`; the server refuses to start if it is missing or shorter than 32 bytes. Local accounts are stored in ignored `data/users.json` with bcrypt password hashes. Sessions are persisted in the ignored `data/sessions.sqlite` database and expire after eight hours. The local account provider is for local use; configure Microsoft Entra ID before shared hosting. Prefer managed identity for the Azure DevOps connection if the hosting environment supports it; otherwise use a service-owned, project-scoped read-only PAT with an owner and rotation schedule.
 
 ## Dashboard settings
 
 Open `/settings` to edit servers, tracked work item types, QA tags, required work item state, and required Testing status. Changes are stored in the ignored local `data/settings.json` file and take effect on the next dashboard refresh. Lists use one value per line and reject blanks, duplicates, and empty lists.
 
-Only signed-in QA leads can open and save settings. Local test users are in `data/users.json` (created with two demo accounts: `qa-member` and `qa-lead`, both using `qa-demo`). Change these demo credentials before sharing the local app. User records currently contain plaintext passwords, so this file is ignored by Git and is only suitable for local testing. The backend role checks remain in place when the login provider is later replaced with Entra ID.
+Only signed-in QA leads can open and save settings. To create the first local QA lead, set `BOOTSTRAP_ADMIN_USERNAME` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` (optionally set the name and email), then start the server. It creates the account only when `data/users.json` is empty. Remove the bootstrap password from `.env` after the first startup. User passwords are stored as bcrypt hashes. Existing legacy plaintext password records are upgraded to bcrypt hashes at server startup.
 
 ## Read-only integration spike
 

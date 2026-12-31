@@ -1,14 +1,20 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import session from 'express-session';
+import connectSqlite3 from 'connect-sqlite3';
+import bcrypt from 'bcrypt';
 
 const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data');
 const usersPath = path.join(dataDir, 'users.json');
 const accessPath = path.join(dataDir, 'access.json');
+const sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret || Buffer.byteLength(sessionSecret, 'utf8') < 32) throw new Error('SESSION_SECRET must be set to a randomly generated value of at least 32 bytes. Generate one with: node -e "console.log(require(\'node:crypto\').randomBytes(48).toString(\'base64\'))"');
 export const authConfigured = true;
-export const sessionMiddleware = session({ name: 'qa.sid', secret: process.env.SESSION_SECRET || 'qa-dashboard-local-only-session-secret', resave: false, saveUninitialized: false, cookie: { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 8 * 60 * 60 * 1000 } });
+const SQLiteStore = connectSqlite3(session);
+fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+if (process.platform !== 'win32') fs.chmodSync(dataDir, 0o700);
+export const sessionMiddleware = session({ name: 'qa.sid', store: new SQLiteStore({ db: 'sessions.sqlite', dir: dataDir, table: 'sessions', concurrentDB: true, ttl: 8 * 60 * 60 }), secret: sessionSecret, resave: false, saveUninitialized: false, cookie: { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 8 * 60 * 60 * 1000 } });
 
 function readUsers() {
   try {
@@ -24,10 +30,20 @@ function readUsers() {
   }
 }
 
-function safeEqual(left, right) {
-  const a = Buffer.from(String(left));
-  const b = Buffer.from(String(right));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+// Upgrade legacy local records before the server starts accepting logins.
+const existingUsers = readUsers();
+if (existingUsers.some((user) => user.password && !user.passwordHash)) {
+  const upgradedUsers = await Promise.all(existingUsers.map(async ({ password, ...user }) => ({ ...user, ...(password && !user.passwordHash ? { passwordHash: await bcrypt.hash(password, 12) } : {}) })));
+  fs.writeFileSync(usersPath, `${JSON.stringify(upgradedUsers, null, 2)}\n`, { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(usersPath, 0o600);
+}
+if (existingUsers.length === 0 && process.env.BOOTSTRAP_ADMIN_USERNAME && process.env.BOOTSTRAP_ADMIN_PASSWORD) {
+  const username = process.env.BOOTSTRAP_ADMIN_USERNAME.trim();
+  const passwordHash = await bcrypt.hash(process.env.BOOTSTRAP_ADMIN_PASSWORD, 12);
+  const name = process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'QA Lead';
+  const [firstName, ...lastParts] = name.split(/\s+/);
+  fs.writeFileSync(usersPath, `${JSON.stringify([{ username, firstName, lastName: lastParts.join(' '), email: process.env.BOOTSTRAP_ADMIN_EMAIL?.trim() || `${username}@local.test`, displayName: name, role: 'qa-lead', isActive: true, passwordHash }], null, 2)}\n`, { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(usersPath, 0o600);
 }
 
 export function roleFor(user) {
@@ -46,8 +62,8 @@ function readAccess() {
   }
 }
 
-export function getAdminData() { return { users: readUsers().map(({ password, ...user }) => user), ...readAccess() }; }
-export function saveAdminData({ users, roles, permissions }) {
+export function getAdminData() { return { users: readUsers().map(({ password, passwordHash, ...user }) => user), ...readAccess() }; }
+export async function saveAdminData({ users, roles, permissions }) {
   if (!Array.isArray(users) || !Array.isArray(roles) || !Array.isArray(permissions)) throw new Error('Users, roles, and permissions must be lists.');
   if (!roles.some((role) => role.id === 'qa-lead')) throw new Error('The qa-lead role cannot be removed.');
   if (new Set(roles.map((role) => role.id)).size !== roles.length || new Set(permissions.map((item) => item.id)).size !== permissions.length) throw new Error('Role and permission IDs must be unique.');
@@ -57,10 +73,10 @@ export function saveAdminData({ users, roles, permissions }) {
   for (const role of roles) if (!Array.isArray(role.permissions) || role.permissions.some((id) => !permissions.some((permission) => permission.id === id))) throw new Error(`Role ${role.id || '(blank)'} references an invalid permission.`);
   fs.mkdirSync(dataDir, { recursive: true });
   const prior = readUsers();
-  const mergedUsers = users.map((user) => {
+  const mergedUsers = await Promise.all(users.map(async (user) => {
     const old = prior.find((entry) => entry.username.toLowerCase() === String(user.originalUsername || user.username).toLowerCase());
-    return { username: user.username.trim(), firstName: user.firstName.trim(), lastName: user.lastName.trim(), email: user.email.trim(), displayName: `${user.firstName.trim()} ${user.lastName.trim()}`, role: user.role, isActive: user.isActive !== false && !user.deletedAt, deletedAt: user.deletedAt || null, password: user.password || old?.password || '' };
-  });
+    return { username: user.username.trim(), firstName: user.firstName.trim(), lastName: user.lastName.trim(), email: user.email.trim(), displayName: `${user.firstName.trim()} ${user.lastName.trim()}`, role: user.role, isActive: user.isActive !== false && !user.deletedAt, deletedAt: user.deletedAt || null, passwordHash: user.password ? await bcrypt.hash(user.password, 12) : old?.passwordHash || (old?.password ? await bcrypt.hash(old.password, 12) : '') };
+  }));
   fs.writeFileSync(usersPath, `${JSON.stringify(mergedUsers, null, 2)}\n`, { mode: 0o600 });
   fs.writeFileSync(accessPath, `${JSON.stringify({ roles, permissions }, null, 2)}\n`, { mode: 0o600 });
 }
@@ -90,11 +106,15 @@ export function installAuthRoutes(app) {
     const role = readAccess().roles.find((item) => item.id === roleFor(user));
     response.json({ authenticated: Boolean(role), role: role?.id || null, roleName: role?.name || '', permissions: role?.permissions || [], displayName: user?.displayName || '', username: user?.username || '' });
   });
-  app.post('/auth/login', (request, response) => {
+  app.post('/auth/login', async (request, response) => {
     let user;
     try { user = readUsers().find((entry) => entry.isActive && entry.username?.toLowerCase() === String(request.body?.username || '').trim().toLowerCase()); }
     catch { return response.status(500).json({ error: 'Could not read local user store.' }); }
-    if (!user || !safeEqual(user.password, request.body?.password || '') || !roleFor(user)) return response.status(401).json({ error: 'Username or password is incorrect.' });
+    let passwordMatches = false;
+    try {
+      if (user?.passwordHash) passwordMatches = await bcrypt.compare(String(request.body?.password || ''), user.passwordHash);
+    } catch { return response.status(500).json({ error: 'Could not verify local credentials.' }); }
+    if (!user || !passwordMatches || !roleFor(user)) return response.status(401).json({ error: 'Username or password is incorrect.' });
     request.session.regenerate((error) => {
       if (error) return response.status(500).json({ error: 'Could not create a session.' });
       request.session.user = { username: user.username, displayName: user.displayName || user.username, role: user.role };

@@ -52,8 +52,8 @@ app.put('/api/settings', requirePermission('settings.manage'), (request, respons
 });
 
 app.get('/api/admin', requirePermission('users.manage'), (_request, response) => response.json(getAdminData()));
-app.put('/api/admin', requirePermission('users.manage'), (request, response) => {
-  try { saveAdminData(request.body); response.json({ ok: true }); }
+app.put('/api/admin', requirePermission('users.manage'), async (request, response) => {
+  try { await saveAdminData(request.body); response.json({ ok: true }); }
   catch (error) { response.status(400).json({ error: error.message || 'Could not save administration data.' }); }
 });
 
