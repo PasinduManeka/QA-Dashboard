@@ -34,7 +34,8 @@ export async function getCommittedWorkItems() {
   const org = encodeURIComponent(config.organization);
   const project = encodeURIComponent(config.project);
   const servers = config.servers.map((name) => `'${name.replaceAll("'", "''")}'`).join(',');
-  const wiql = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.State] = 'Committed' AND [Custom.Server] IN (${servers}) ORDER BY [System.ChangedDate] DESC`;
+  const state = config.requiredState || 'Committed';
+  const wiql = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.State] = '${state.replaceAll("'", "''")}' AND [Custom.Server] IN (${servers}) ORDER BY [System.ChangedDate] DESC`;
   const queryUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/wiql?api-version=${apiVersion}&$top=20000`;
   const query = await adoFetch(queryUrl, { method: 'POST', body: JSON.stringify({ query: wiql }) });
   const ids = (query.workItems || []).map((item) => item.id);
@@ -69,7 +70,7 @@ export async function getCommittedWorkItems() {
     }))
     .filter((item) => allowedTypes.has(item.type.toLocaleLowerCase()))
     .filter((item) => allowedServers.has(item.server.toLocaleLowerCase()))
-    .filter((item) => item.testingStatus.toLocaleLowerCase() === config.requiredTestingStatus.toLocaleLowerCase())
+    .filter((item) => String(item.testingStatus).toLocaleLowerCase() === config.requiredTestingStatus.toLocaleLowerCase())
     .filter((item) => !hasQaTag(item.tags))
     .sort((left, right) => new Date(right.changedDate || 0) - new Date(left.changedDate || 0));
 }

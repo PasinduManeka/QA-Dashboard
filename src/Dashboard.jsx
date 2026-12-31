@@ -51,7 +51,7 @@ function ServerSection({ server, onCopy, copied }) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ auth, onSignOut }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -108,7 +108,7 @@ export default function Dashboard() {
     <main className="page-shell">
       <header className="topbar">
         <a className="brand" href="#top" aria-label="QA Dashboard home"><span className="brand-icon">Q</span><span>QA <b>Dashboard</b></span></a>
-        <div className="topbar-right"><span className="scope"><span className="scope-dot" />CISI project</span><span className="topbar-divider" /><span className="team-label">QA Team</span></div>
+        <div className="topbar-right"><span className="scope"><span className="scope-dot" />CISI project</span><span className="topbar-divider" /><span className="team-label">QA Team</span><span className="signed-in-user"><span>{auth?.displayName || auth?.username}</span><b>{auth?.roleName || 'QA member'}</b></span><button className="sign-out-button" type="button" onClick={onSignOut}>Sign out</button>{auth?.permissions?.includes('settings.manage') && <a className="settings-icon-link" href="/settings" aria-label="Dashboard settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Zm9 4.7v-1.9l-2.1-.5a7.1 7.1 0 0 0-.7-1.7l1.1-1.9-1.4-1.4-1.9 1.1a7.1 7.1 0 0 0-1.7-.7L13.8 3h-1.9l-.5 2.1a7.1 7.1 0 0 0-1.7.7l-1.9-1.1-1.4 1.4 1.1 1.9a7.1 7.1 0 0 0-.7 1.7l-2.1.5v1.9l2.1.5a7.1 7.1 0 0 0 .7 1.7l-1.1 1.9 1.4 1.4 1.9-1.1a7.1 7.1 0 0 0 1.7.7l.5 2.1h1.9l.5-2.1a7.1 7.1 0 0 0 1.7-.7l1.9 1.1 1.4-1.4-1.1-1.9a7.1 7.1 0 0 0 .7-1.7l2.1-.5Z" /></svg></a>}</div>
       </header>
 
       <div className="content" id="top">

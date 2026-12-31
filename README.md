@@ -5,7 +5,7 @@ A local, read-only dashboard for Azure DevOps work items in the `Committed` stat
 ## Run locally
 
 1. Install Node.js 20 or newer.
-2. Copy `.env.example` to `.env` and set `ADO_PAT` to a read-only Azure DevOps PAT.
+2. Set `ADO_PAT` in your local `.env` file.
 3. Run `npm install`, then `npm run dev`.
 4. Open `http://localhost:5173`.
 
@@ -21,7 +21,13 @@ The PAT is read only by the local backend and is never returned to the browser. 
 - Developer: `System.AssignedTo`.
 - The dashboard refreshes every 60 seconds and sorts each server list by `System.ChangedDate`, newest first.
 
-The first phase has no sign-in or editable configuration. Settings live in `server/config.js`. Keep PATs in an environment variable or deployment secret store. Before shared hosting, add Entra ID authentication and authorize configuration updates for a QA lead or superuser only. Prefer managed identity for the Azure DevOps connection if the hosting environment supports it; otherwise use a service-owned, project-scoped read-only PAT with an owner and rotation schedule.
+Keep the Azure DevOps PAT in the ignored `.env` file. For local testing, sign-in users and roles are stored in the ignored `data/users.json` file. This local JSON login is a development stand-in; replace it with Microsoft Entra ID and a persistent secure session store before shared hosting. Prefer managed identity for the Azure DevOps connection if the hosting environment supports it; otherwise use a service-owned, project-scoped read-only PAT with an owner and rotation schedule.
+
+## Dashboard settings
+
+Open `/settings` to edit servers, tracked work item types, QA tags, required work item state, and required Testing status. Changes are stored in the ignored local `data/settings.json` file and take effect on the next dashboard refresh. Lists use one value per line and reject blanks, duplicates, and empty lists.
+
+Only signed-in QA leads can open and save settings. Local test users are in `data/users.json` (created with two demo accounts: `qa-member` and `qa-lead`, both using `qa-demo`). Change these demo credentials before sharing the local app. User records currently contain plaintext passwords, so this file is ignored by Git and is only suitable for local testing. The backend role checks remain in place when the login provider is later replaced with Entra ID.
 
 ## Read-only integration spike
 
